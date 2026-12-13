@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AES Core - Architecture Diagram</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #ffffff; }
+  body { padding: 8px; }
+  svg { display: block; width: 100%; height: auto; max-width: 1800px; margin: 0 auto; }
+</style>
+</head>
+<body>
+<!-- tag::diagram[] -->
+<svg viewBox="0 0 1800 1205" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AES core architecture block diagram">
+  <defs>
+    <style>
+      .component-box { fill: #e3f2fd; stroke: #1976d2; stroke-width: 2; }
+      .fabric-box { fill: #fff3e0; stroke: #f57c00; stroke-width: 3; }
+      .testbench-box { fill: #f3e5f5; stroke: #7b1fa2; stroke-width: 2; }
+      .ocm-box { fill: #e8f5e9; stroke: #388e3c; stroke-width: 2; }
+      .peripheral-box { fill: #fce4ec; stroke: #c2185b; stroke-width: 2; }
+      .dut-box { fill: none; stroke: #666; stroke-width: 3; stroke-dasharray: 10,5; }
+      .interface-box { fill: #e1f5fe; stroke: #0277bd; stroke-width: 1.5; }
+      .note-box { fill: #fafafa; stroke: #999; stroke-width: 1.2; }
+      .text-label { font-family: Arial, sans-serif; font-size: 14px; fill: #000; font-weight: bold; text-anchor: middle; }
+      .text-small { font-family: Arial, sans-serif; font-size: 11px; fill: #555; text-anchor: middle; }
+      .text-tiny { font-family: Arial, sans-serif; font-size: 10px; fill: #555; text-anchor: middle; }
+      .bus-line { stroke: #1976d2; stroke-width: 2.5; fill: none; }
+      .ctl-line { stroke: #f57c00; stroke-width: 2; fill: none; stroke-dasharray: 6,4; }
+      .start { text-anchor: start; }
+      .end { text-anchor: end; }
+    </style>
+
+    <!-- tip of the arrow sits exactly on the line end -->
+    <marker id="ab" viewBox="0 0 12 10" refX="12" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0,0 L12,5 L0,10 z" fill="#1976d2"/>
+    </marker>
+    <marker id="ao" viewBox="0 0 12 10" refX="12" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
+      <path d="M0,0 L12,5 L0,10 z" fill="#f57c00"/>
+    </marker>
+  </defs>
+
+  <!-- Title -->
+  <text x="900" y="35" class="text-label" style="font-size: 20px;">AES Core — Architecture</text>
+
+  <!-- ===================== LEFT COLUMN: HOST ===================== -->
+  <rect x="30" y="80" width="220" height="250" class="testbench-box" rx="5"/>
+  <text x="140" y="108" class="text-label" style="font-size: 16px;">Host / Integrator</text>
+
+  <rect x="50" y="125" width="180" height="60" class="component-box" rx="5"/>
+  <text x="140" y="150" class="text-label">Data / Handshake</text>
+  <text x="140" y="169" class="text-small">128-bit · VALID / READY</text>
+
+  <rect x="50" y="195" width="180" height="60" class="component-box" rx="5"/>
+  <text x="140" y="220" class="text-label">Config / Key</text>
+  <text x="140" y="239" class="text-small">mode · key_size · master_key</text>
+
+  <text x="140" y="282" class="text-tiny">also drives: clk · sampling_clk</text>
+  <text x="140" y="296" class="text-tiny">rst_n · enb_n</text>
+  <text x="140" y="314" class="text-tiny">reads: output_block · encCntxtOut</text>
+
+  <!-- ===================== DUT ===================== -->
+  <rect x="290" y="70" width="1230" height="1105" class="dut-box" rx="10"/>
+  <text x="905" y="98" class="text-label" style="font-size: 18px;">DUT: AES Core (aes)</text>
+  <text x="905" y="116" class="text-small">ICG-gated master clock · sampling_clk for the noise sources · AES-128 / 192 / 256 · ECB · CBC · CFB · OFB · CTR · encrypt + decrypt</text>
+
+  <!-- ===================== ROW A: INTERFACE / MODE CONTROLLER / IV GENERATOR ===================== -->
+  <!-- aes_interface -->
+  <rect x="330" y="135" width="190" height="270" class="component-box" rx="5"/>
+  <text x="425" y="159" class="text-label" style="font-size: 15px;">aes_interface</text>
+
+  <rect x="340" y="172" width="170" height="48" class="interface-box" rx="3"/>
+  <text x="425" y="188" class="text-small" style="font-weight: bold;">Data ports</text>
+  <text x="425" y="202" class="text-tiny">input_block (128-bit)</text>
+  <text x="425" y="214" class="text-tiny">output_block (128-bit)</text>
+
+  <rect x="340" y="228" width="170" height="48" class="interface-box" rx="3"/>
+  <text x="425" y="244" class="text-small" style="font-weight: bold;">Handshake</text>
+  <text x="425" y="258" class="text-tiny">inVALID / inREADY</text>
+  <text x="425" y="270" class="text-tiny">outVALID / outREADY</text>
+
+  <rect x="340" y="284" width="170" height="48" class="interface-box" rx="3"/>
+  <text x="425" y="300" class="text-small" style="font-weight: bold;">Context / sidebands</text>
+  <text x="425" y="314" class="text-tiny">encCntxtIn · encCntxtOut</text>
+  <text x="425" y="326" class="text-tiny">first · partial · valid_bits</text>
+
+  <rect x="340" y="340" width="170" height="48" class="interface-box" rx="3"/>
+  <text x="425" y="356" class="text-small" style="font-weight: bold;">Config</text>
+  <text x="425" y="370" class="text-tiny">mode · key_size · cfb_seg_bits</text>
+  <text x="425" y="382" class="text-tiny">master_key (256-bit)</text>
+
+  <!-- AES Mode Controller -->
+  <rect x="580" y="135" width="530" height="270" class="fabric-box" rx="5"/>
+  <text x="845" y="159" class="text-label" style="font-size: 15px;">AES Mode Controller (aes.sv)</text>
+  <text x="845" y="175" class="text-small">two-state ARM / SHOOT FSM per mode · per-mode chaining datapath</text>
+
+  <rect x="595" y="190" width="160" height="66" class="interface-box" rx="3"/>
+  <text x="675" y="207" class="text-small" style="font-weight: bold;">Input stage (ARM)</text>
+  <text x="675" y="221" class="text-tiny">inREADY / inVALID handshake</text>
+  <text x="675" y="233" class="text-tiny">latch first / partial bits</text>
+  <text x="675" y="245" class="text-tiny">load IV / counter / block</text>
+
+  <rect x="765" y="190" width="160" height="66" class="interface-box" rx="3"/>
+  <text x="845" y="207" class="text-small" style="font-weight: bold;">Chaining datapath</text>
+  <text x="845" y="221" class="text-tiny">CBC: XOR IV / previous C</text>
+  <text x="845" y="233" class="text-tiny">CFB: s-bit segment shift</text>
+  <text x="845" y="245" class="text-tiny">OFB / CTR: keystream XOR</text>
+
+  <rect x="935" y="190" width="160" height="66" class="interface-box" rx="3"/>
+  <text x="1015" y="207" class="text-small" style="font-weight: bold;">Output stage (SHOOT)</text>
+  <text x="1015" y="221" class="text-tiny">wait cipher / invCipher done</text>
+  <text x="1015" y="233" class="text-tiny">outVALID / outREADY handshake</text>
+  <text x="1015" y="245" class="text-tiny">hold result until accepted</text>
+
+  <text x="845" y="276" class="text-tiny">chaining state: temp · _temp · ctr_mode_cntr · seg_cntr · first_q · partial_q · valid_bits_q</text>
+  <text x="845" y="292" class="text-tiny">enb_n freezes every register (clock gated) — a pending result survives re-enable</text>
+
+  <rect x="590" y="312" width="94" height="66" class="interface-box" rx="3"/>
+  <text x="637" y="334" class="text-small" style="font-weight: bold;">ECB</text>
+  <text x="637" y="352" class="text-tiny">enc: Cipher</text>
+  <text x="637" y="366" class="text-tiny">dec: InvCipher</text>
+
+  <rect x="694" y="312" width="94" height="66" class="interface-box" rx="3"/>
+  <text x="741" y="334" class="text-small" style="font-weight: bold;">CBC</text>
+  <text x="741" y="352" class="text-tiny">enc: Cipher</text>
+  <text x="741" y="366" class="text-tiny">dec: InvCipher</text>
+
+  <rect x="798" y="312" width="94" height="66" class="interface-box" rx="3"/>
+  <text x="845" y="334" class="text-small" style="font-weight: bold;">CFB</text>
+  <text x="845" y="352" class="text-tiny">Cipher (enc+dec)</text>
+  <text x="845" y="366" class="text-tiny">seg 8…128 bit</text>
+
+  <rect x="902" y="312" width="94" height="66" class="interface-box" rx="3"/>
+  <text x="949" y="334" class="text-small" style="font-weight: bold;">OFB</text>
+  <text x="949" y="352" class="text-tiny">Cipher (enc+dec)</text>
+  <text x="949" y="366" class="text-tiny">partial last blk</text>
+
+  <rect x="1006" y="312" width="94" height="66" class="interface-box" rx="3"/>
+  <text x="1053" y="334" class="text-small" style="font-weight: bold;">CTR</text>
+  <text x="1053" y="352" class="text-tiny">Cipher (enc+dec)</text>
+  <text x="1053" y="366" class="text-tiny">partial last blk</text>
+
+  <!-- IV Generator -->
+  <rect x="1180" y="135" width="310" height="270" class="component-box" rx="5"/>
+  <text x="1335" y="159" class="text-label" style="font-size: 15px;">IV Generator (iv_gen)</text>
+  <text x="1335" y="175" class="text-tiny">noise → health tests → collector → CBC-MAC → CTR_DRBG</text>
+
+  <rect x="1195" y="190" width="140" height="46" class="interface-box" rx="3"/>
+  <text x="1265" y="207" class="text-small" style="font-weight: bold;">Health tests</text>
+  <text x="1265" y="221" class="text-tiny">RCT · APT (SP 800-90B)</text>
+  <text x="1265" y="232" class="text-tiny">→ health_error</text>
+
+  <rect x="1345" y="190" width="130" height="46" class="interface-box" rx="3"/>
+  <text x="1410" y="207" class="text-small" style="font-weight: bold;">Entropy collector</text>
+  <text x="1410" y="221" class="text-tiny">128-bit words</text>
+  <text x="1410" y="232" class="text-tiny">valid / ready</text>
+
+  <rect x="1195" y="252" width="280" height="62" class="interface-box" rx="3"/>
+  <text x="1335" y="269" class="text-small" style="font-weight: bold;">CBC-MAC conditioner</text>
+  <text x="1335" y="283" class="text-tiny">unmasked AES-256 · fixed key</text>
+  <text x="1335" y="295" class="text-tiny">2 encryptions per 128-bit word</text>
+  <text x="1335" y="307" class="text-tiny">3 words → 384-bit seed</text>
+
+  <rect x="1195" y="334" width="280" height="62" class="interface-box" rx="3"/>
+  <text x="1335" y="351" class="text-small" style="font-weight: bold;">CTR_DRBG (SP 800-90A)</text>
+  <text x="1335" y="365" class="text-tiny">INSTANTIATE → GENERATE_IV → RESEED</text>
+  <text x="1335" y="377" class="text-tiny">Update() on unmasked AES-256</text>
+  <text x="1335" y="389" class="text-tiny">reseed after 1024 IVs</text>
+
+  <!-- IV generator internal flow -->
+  <line x1="1410" y1="236" x2="1410" y2="252" class="bus-line" marker-end="url(#ab)"/>
+  <line x1="1265" y1="236" x2="1265" y2="252" class="ctl-line" marker-end="url(#ao)"/>
+  <line x1="1335" y1="314" x2="1335" y2="334" class="bus-line" marker-end="url(#ab)"/>
+  <text x="1345" y="327" class="text-tiny start">seed[383:0]</text>
+
+  <!-- ===================== ROW B: ENGINES ===================== -->
+  <!-- invCIPHER -->
+  <rect x="330" y="455" width="370" height="310" class="peripheral-box" rx="5"/>
+  <text x="515" y="479" class="text-label" style="font-size: 15px;">invCIPHER — FIPS 197 InvCipher()</text>
+  <text x="515" y="495" class="text-small">used for ECB and CBC decryption</text>
+
+  <rect x="345" y="510" width="340" height="52" class="interface-box" rx="3"/>
+  <text x="515" y="527" class="text-small" style="font-weight: bold;">Round FSM + counter</text>
+  <text x="515" y="541" class="text-tiny">PRE_INVADDROUNDKEY ↔ INVADDROUNDKEY</text>
+  <text x="515" y="553" class="text-tiny">Nr = 10 / 12 / 14 chosen by key_size</text>
+
+  <rect x="345" y="570" width="340" height="52" class="interface-box" rx="3"/>
+  <text x="515" y="587" class="text-small" style="font-weight: bold;">InvShiftRows · InvMixColumns</text>
+  <text x="515" y="601" class="text-tiny">combinational</text>
+  <text x="515" y="613" class="text-tiny">byte permute · GF(2⁸) column mix</text>
+
+  <rect x="345" y="630" width="340" height="60" class="interface-box" rx="3"/>
+  <text x="515" y="647" class="text-small" style="font-weight: bold;">InvSBox (masked, local to invCIPHER)</text>
+  <text x="515" y="661" class="text-tiny">same composite-field inversion as the S-Box</text>
+  <text x="515" y="673" class="text-tiny">1344 random bits (3 × 448) from TRNG</text>
+  <text x="515" y="685" class="text-tiny">own enable + TRNG handshake · own ICG</text>
+
+  <rect x="345" y="698" width="340" height="56" class="ocm-box" rx="3"/>
+  <text x="515" y="716" class="text-small" style="font-weight: bold;">Round-key buffer (invAddRoundKey)</text>
+  <text x="515" y="731" class="text-tiny">stores all Nr + 1 round keys from the forward pass</text>
+  <text x="515" y="743" class="text-tiny">consumed in reverse order</text>
+
+  <!-- AddRoundKey / KeyExpansion -->
+  <rect x="755" y="455" width="320" height="140" class="peripheral-box" rx="5"/>
+  <text x="915" y="479" class="text-label" style="font-size: 14px;">AddRoundKey / KeyExpansion</text>
+  <text x="915" y="495" class="text-small">shared by Cipher and invCipher</text>
+
+  <rect x="765" y="507" width="300" height="38" class="interface-box" rx="3"/>
+  <text x="915" y="522" class="text-small" style="font-weight: bold;">Key schedule · 128 / 192 / 256-bit</text>
+  <text x="915" y="536" class="text-tiny">Rcon · RotWord · SubWord → S-Box (word mode)</text>
+
+  <rect x="765" y="551" width="300" height="38" class="interface-box" rx="3"/>
+  <text x="915" y="566" class="text-small" style="font-weight: bold;">AddRoundKey XOR</text>
+  <text x="915" y="580" class="text-tiny">key_only_mode → emit raw round key (invCIPHER)</text>
+
+  <!-- Masked S-Box -->
+  <rect x="755" y="635" width="320" height="130" class="peripheral-box" rx="5"/>
+  <text x="915" y="659" class="text-label" style="font-size: 14px;">Masked S-Box (shared)</text>
+  <text x="915" y="675" class="text-small">Canright GF((2⁴)²) · first-order Boolean masking</text>
+
+  <rect x="765" y="684" width="145" height="38" class="interface-box" rx="3"/>
+  <text x="837" y="699" class="text-small" style="font-weight: bold;">State mode</text>
+  <text x="837" y="713" class="text-tiny">16 bytes · 448 rand bits</text>
+
+  <rect x="920" y="684" width="145" height="38" class="interface-box" rx="3"/>
+  <text x="992" y="699" class="text-small" style="font-weight: bold;">Word mode</text>
+  <text x="992" y="713" class="text-tiny">32-bit · 112 rand bits</text>
+
+  <text x="915" y="740" class="text-tiny">INIT → TOWER_FIELD → MASKED_D → MASKED_D_INV</text>
+  <text x="915" y="753" class="text-tiny">→ MASKED_A_INV → MASKED_B_INV → SUB_BYTES</text>
+
+  <!-- CIPHER -->
+  <rect x="1130" y="455" width="360" height="310" class="peripheral-box" rx="5"/>
+  <text x="1310" y="479" class="text-label" style="font-size: 15px;">CIPHER — FIPS 197 Cipher()</text>
+  <text x="1310" y="495" class="text-small">ECB / CBC encrypt · CFB / OFB / CTR encrypt + decrypt</text>
+
+  <rect x="1145" y="510" width="330" height="52" class="interface-box" rx="3"/>
+  <text x="1310" y="527" class="text-small" style="font-weight: bold;">Round FSM + counter</text>
+  <text x="1310" y="541" class="text-tiny">PRE_ADDROUNDKEY ↔ ADDROUNDKEY</text>
+  <text x="1310" y="553" class="text-tiny">Nr = 10 / 12 / 14 chosen by key_size</text>
+
+  <rect x="1145" y="570" width="330" height="52" class="interface-box" rx="3"/>
+  <text x="1310" y="587" class="text-small" style="font-weight: bold;">ShiftRows · MixColumns</text>
+  <text x="1310" y="601" class="text-tiny">combinational</text>
+  <text x="1310" y="613" class="text-tiny">final round skips MixColumns</text>
+
+  <rect x="1145" y="630" width="330" height="60" class="interface-box" rx="3"/>
+  <text x="1310" y="647" class="text-small" style="font-weight: bold;">Shared-resource owner</text>
+  <text x="1310" y="661" class="text-tiny">drives the S-Box in state mode (128-bit)</text>
+  <text x="1310" y="673" class="text-tiny">and AddRoundKey while active</text>
+  <text x="1310" y="685" class="text-tiny">no local S-Box or key schedule</text>
+
+  <rect x="1145" y="698" width="330" height="56" class="interface-box" rx="3"/>
+  <text x="1310" y="716" class="text-small" style="font-weight: bold;">Round-key request</text>
+  <text x="1310" y="731" class="text-tiny">round_cntr → AddRoundKey round_num</text>
+  <text x="1310" y="743" class="text-tiny">ark_enb_n / ark_done handshake</text>
+
+  <!-- ===================== ROW C: TRNG + GLUE ===================== -->
+  <!-- TRNG -->
+  <rect x="330" y="825" width="770" height="235" class="component-box" rx="5"/>
+  <text x="715" y="849" class="text-label" style="font-size: 15px;">TRNG — physical entropy → masking randomness</text>
+  <text x="715" y="865" class="text-small">clk domain · own control unit and health tests · refills the next 1680-bit packet while the engines consume the current one</text>
+
+  <rect x="345" y="880" width="120" height="70" class="interface-box" rx="3"/>
+  <text x="405" y="900" class="text-small" style="font-weight: bold;">2-flop sync</text>
+  <text x="405" y="917" class="text-tiny">sampling_clk → clk</text>
+  <text x="405" y="931" class="text-tiny">raw_rand_bit_trng</text>
+
+  <rect x="485" y="880" width="140" height="70" class="interface-box" rx="3"/>
+  <text x="555" y="900" class="text-small" style="font-weight: bold;">Entropy collector</text>
+  <text x="555" y="917" class="text-tiny">SIPO · 192-bit words</text>
+  <text x="555" y="931" class="text-tiny">valid / ready</text>
+
+  <rect x="645" y="880" width="230" height="70" class="interface-box" rx="3"/>
+  <text x="760" y="900" class="text-small" style="font-weight: bold;">Keccak-f[1600] conditioner</text>
+  <text x="760" y="917" class="text-tiny">ABSORB → PERMUTE → SQUEEZE</text>
+  <text x="760" y="931" class="text-tiny">24 permutation rounds · 1680-bit output</text>
+
+  <rect x="895" y="880" width="190" height="70" class="ocm-box" rx="3"/>
+  <text x="990" y="900" class="text-small" style="font-weight: bold;">rand_word[1679:0]</text>
+  <text x="990" y="917" class="text-tiny">1680-bit random packet</text>
+  <text x="990" y="931" class="text-tiny">S-Box 1680 b · InvSBox 1344 b</text>
+
+  <line x1="465" y1="915" x2="485" y2="915" class="bus-line" marker-end="url(#ab)"/>
+  <line x1="625" y1="915" x2="645" y2="915" class="bus-line" marker-end="url(#ab)"/>
+  <line x1="875" y1="915" x2="895" y2="915" class="bus-line" marker-end="url(#ab)"/>
+
+  <rect x="345" y="975" width="280" height="65" class="interface-box" rx="3"/>
+  <text x="485" y="995" class="text-small" style="font-weight: bold;">Health tests (NIST SP 800-90B)</text>
+  <text x="485" y="1012" class="text-tiny">RCT cutoff 22 · APT 590 per 1024-bit window</text>
+  <text x="485" y="1026" class="text-tiny">health_error → control unit</text>
+
+  <rect x="645" y="975" width="230" height="65" class="interface-box" rx="3"/>
+  <text x="760" y="995" class="text-small" style="font-weight: bold;">Control unit</text>
+  <text x="760" y="1012" class="text-tiny">IDLE → BIST → WAIT_FOR_XFER → DEAD</text>
+  <text x="760" y="1026" class="text-tiny">raw entropy every 1024 cycles</text>
+
+  <rect x="895" y="975" width="190" height="65" class="interface-box" rx="3"/>
+  <text x="990" y="995" class="text-small" style="font-weight: bold;">Consumer handshake</text>
+  <text x="990" y="1012" class="text-tiny">trng_key_valid ↔ sbox_ready</text>
+  <text x="990" y="1026" class="text-tiny">dead_flag on fatal health fault</text>
+
+  <line x1="405" y1="950" x2="405" y2="975" class="ctl-line" marker-end="url(#ao)"/>
+  <line x1="625" y1="1007" x2="645" y2="1007" class="ctl-line" marker-end="url(#ao)"/>
+  <line x1="760" y1="975" x2="760" y2="950" class="ctl-line" marker-end="url(#ao)"/>
+
+  <!-- Top-level glue -->
+  <rect x="1130" y="825" width="360" height="235" class="component-box" rx="5"/>
+  <text x="1310" y="849" class="text-label" style="font-size: 15px;">Top-level glue (aes.sv)</text>
+
+  <rect x="1145" y="865" width="330" height="80" class="interface-box" rx="3"/>
+  <text x="1310" y="882" class="text-small" style="font-weight: bold;">Shared-resource arbitration</text>
+  <text x="1310" y="896" class="text-tiny">S-Box owner: CIPHER when active, else AddRoundKey</text>
+  <text x="1310" y="908" class="text-tiny">ark_enb_n = cphARK_enb_n &amp; invcphARK_enb_n</text>
+  <text x="1310" y="920" class="text-tiny">sbox_proceed = ark_sbox_proceed | cipher_sbox_proceed</text>
+  <text x="1310" y="932" class="text-tiny">key_only_mode when only invCIPHER is enabled</text>
+
+  <rect x="1145" y="953" width="330" height="50" class="interface-box" rx="3"/>
+  <text x="1310" y="969" class="text-small" style="font-weight: bold;">TRNG reset / ready combine</text>
+  <text x="1310" y="983" class="text-tiny">trng_rst_n = rst_n &amp; sbox_rst &amp; invSbox_rst</text>
+  <text x="1310" y="995" class="text-tiny">trng_ready_in = sbox_ready | invSbox_ready</text>
+
+  <rect x="1145" y="1011" width="330" height="38" class="interface-box" rx="3"/>
+  <text x="1310" y="1026" class="text-small" style="font-weight: bold;">Clock gating (icg.sv)</text>
+  <text x="1310" y="1040" class="text-tiny">top ICG on enb_n / rst_n · per-block ICGs inside</text>
+
+  <!-- ===================== SUMMARY STRIP ===================== -->
+  <rect x="330" y="1080" width="1160" height="78" class="note-box" rx="4"/>
+  <text x="910" y="1102" class="text-small">Modes: ECB · CBC · CFB (8 / 16 / 32 / 64 / 128-bit segments) · OFB · CTR, encrypt and decrypt · key sizes 128 / 192 / 256 · 128-bit blocks over VALID / READY on both channels</text>
+  <text x="910" y="1123" class="text-small">Per block: Interface → Mode Controller → Cipher / invCipher ⇄ (AddRoundKey, masked S-Box ← TRNG) → output_block</text>
+  <text x="910" y="1143" class="text-small">IV for CBC / CFB / OFB encryption comes from the IV Generator and is reported on encCntxtOut; decryption takes it from encCntxtIn</text>
+
+  <!-- ===================== EXTERNAL: NOISE SOURCES ===================== -->
+  <rect x="30" y="835" width="220" height="165" class="testbench-box" rx="5"/>
+  <text x="140" y="860" class="text-label" style="font-size: 16px;">Noise Source A</text>
+  <rect x="50" y="875" width="180" height="70" class="component-box" rx="4"/>
+  <text x="140" y="900" class="text-label">Ring-oscillator array</text>
+  <text x="140" y="920" class="text-small">32 ROs · sampling_clk domain</text>
+  <text x="140" y="968" class="text-tiny">raw_rand_bit_trng</text>
+  <text x="140" y="982" class="text-tiny">→ TRNG (masking randomness)</text>
+
+  <rect x="1570" y="150" width="200" height="180" class="testbench-box" rx="5"/>
+  <text x="1670" y="178" class="text-label" style="font-size: 16px;">Noise Source B</text>
+  <rect x="1585" y="195" width="170" height="70" class="component-box" rx="4"/>
+  <text x="1670" y="222" class="text-label">External entropy</text>
+  <text x="1670" y="242" class="text-small">raw noise bits</text>
+  <text x="1670" y="292" class="text-tiny">raw_rand_bit_cbc_mac</text>
+  <text x="1670" y="306" class="text-tiny">→ IV generator</text>
+
+  <!-- ===================== LEFT COLUMN: LEGEND ===================== -->
+  <g transform="translate(30, 370)">
+    <text x="0" y="0" class="text-label start" style="font-size: 13px;">Legend:</text>
+
+    <rect x="0" y="14" width="22" height="14" class="peripheral-box" rx="2"/>
+    <text x="32" y="25" class="text-small start">Transform engine (compute)</text>
+    <rect x="0" y="38" width="22" height="14" class="ocm-box" rx="2"/>
+    <text x="32" y="49" class="text-small start">Storage / random packet</text>
+    <rect x="0" y="62" width="22" height="14" class="component-box" rx="2"/>
+    <text x="32" y="73" class="text-small start">Entropy / datapath block</text>
+    <rect x="0" y="86" width="22" height="14" class="fabric-box" rx="2"/>
+    <text x="32" y="97" class="text-small start">Control (mode FSM)</text>
+    <rect x="0" y="110" width="22" height="14" class="interface-box" rx="2"/>
+    <text x="32" y="121" class="text-small start">Sub-block / interface</text>
+    <rect x="0" y="134" width="22" height="14" class="testbench-box" rx="2"/>
+    <text x="32" y="145" class="text-small start">External to the DUT</text>
+
+    <line x1="0" y1="168" x2="22" y2="168" class="bus-line"/>
+    <text x="32" y="172" class="text-small start">Data path</text>
+    <line x1="0" y1="190" x2="22" y2="190" class="ctl-line"/>
+    <text x="32" y="194" class="text-small start">Control / configuration</text>
+  </g>
+
+  <!-- ===================== LEFT COLUMN: NOTES ===================== -->
+  <g transform="translate(30, 610)">
+    <text x="0" y="0" class="text-label start" style="font-size: 13px;">Notes:</text>
+    <text x="0" y="20" class="text-small start">• S-Box and key expansion are</text>
+    <text x="0" y="34" class="text-small start">  shared. invCIPHER fetches its</text>
+    <text x="0" y="48" class="text-small start">  round keys by running AddRoundKey</text>
+    <text x="0" y="62" class="text-small start">  in key_only_mode.</text>
+    <text x="0" y="82" class="text-small start">• Both TRNG and IV generator are</text>
+    <text x="0" y="96" class="text-small start">  fed by separate external noise</text>
+    <text x="0" y="110" class="text-small start">  sources.</text>
+    <text x="0" y="130" class="text-small start">• The unmasked AES-256 (LUT S-box)</text>
+    <text x="0" y="144" class="text-small start">  is used only inside the IV</text>
+    <text x="0" y="158" class="text-small start">  generator; the main datapath uses</text>
+    <text x="0" y="172" class="text-small start">  the masked S-Box.</text>
+    <text x="0" y="192" class="text-small start">• All 128-bit ports use the internal</text>
+    <text x="0" y="206" class="text-small start">  state_matrix_t byte packing.</text>
+  </g>
+
+  <!-- ===================== CONNECTIONS ===================== -->
+  <!-- Host <-> aes_interface -->
+  <line x1="250" y1="155" x2="330" y2="155" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="270" y="146" class="text-tiny">aesBus</text>
+  <line x1="250" y1="225" x2="330" y2="225" class="ctl-line" marker-end="url(#ao)"/>
+  <text x="270" y="216" class="text-tiny">config</text>
+
+  <!-- aes_interface <-> Mode Controller -->
+  <line x1="520" y1="215" x2="580" y2="215" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="550" y="205" class="text-tiny">data · ctx</text>
+  <text x="550" y="232" class="text-tiny">handshake</text>
+  <line x1="520" y1="300" x2="580" y2="300" class="ctl-line" marker-end="url(#ao)"/>
+  <text x="550" y="291" class="text-tiny">mode · cfg</text>
+
+  <!-- IV Generator <-> Mode Controller -->
+  <line x1="1180" y1="215" x2="1110" y2="215" class="bus-line" marker-end="url(#ab)"/>
+  <text x="1145" y="205" class="text-tiny">IV · valid</text>
+  <line x1="1110" y1="265" x2="1180" y2="265" class="ctl-line" marker-end="url(#ao)"/>
+  <text x="1145" y="257" class="text-tiny">aes_ready</text>
+
+  <!-- Noise Source B -> IV Generator -->
+  <line x1="1570" y1="227" x2="1490" y2="227" class="bus-line" marker-end="url(#ab)"/>
+  <text x="1545" y="217" class="text-tiny">raw bit</text>
+
+  <!-- Noise Source A -> TRNG -->
+  <line x1="250" y1="915" x2="330" y2="915" class="bus-line" marker-end="url(#ab)"/>
+  <text x="270" y="905" class="text-tiny">raw bit</text>
+
+  <!-- aes_interface -> engines (key) -->
+  <line x1="425" y1="405" x2="425" y2="455" class="ctl-line" marker-end="url(#ao)"/>
+  <text x="435" y="434" class="text-tiny start">master_key · key_size</text>
+
+  <!-- Mode Controller <-> invCIPHER -->
+  <line x1="640" y1="405" x2="640" y2="455" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="652" y="426" class="text-tiny start">invCipherIn / enb_n</text>
+  <text x="652" y="444" class="text-tiny start">invCipherOut / done</text>
+
+  <!-- Mode Controller <-> CIPHER (elbow around the IV generator column) -->
+  <path d="M1090,405 V430 H1250 V455" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="1170" y="423" class="text-tiny">cipherIn / enb_n</text>
+  <text x="1170" y="446" class="text-tiny">cipherOut / done</text>
+
+  <!-- AddRoundKey -> invCIPHER (round keys) ; invCIPHER -> AddRoundKey (request) -->
+  <line x1="755" y1="515" x2="700" y2="515" class="bus-line" marker-end="url(#ab)"/>
+  <text x="727" y="505" class="text-tiny">exp_key</text>
+  <line x1="700" y1="560" x2="755" y2="560" class="ctl-line" marker-end="url(#ao)"/>
+  <text x="727" y="552" class="text-tiny">round #</text>
+  <text x="727" y="574" class="text-tiny">enb_n</text>
+
+  <!-- CIPHER <-> AddRoundKey -->
+  <line x1="1130" y1="515" x2="1075" y2="515" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="1102" y="505" class="text-tiny">state/key</text>
+
+  <!-- CIPHER <-> S-Box -->
+  <line x1="1130" y1="705" x2="1075" y2="705" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="1102" y="695" class="text-tiny">subBytes</text>
+
+  <!-- AddRoundKey <-> S-Box (word mode) -->
+  <line x1="915" y1="595" x2="915" y2="635" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="925" y="619" class="text-tiny start">SubWord · 32-bit</text>
+
+  <!-- TRNG <-> S-Box -->
+  <line x1="940" y1="825" x2="940" y2="765" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="930" y="791" class="text-tiny end">rand_word[1679:0]</text>
+  <text x="930" y="805" class="text-tiny end">valid · ready · dead</text>
+
+  <!-- TRNG <-> invCIPHER (InvSBox) -->
+  <line x1="515" y1="825" x2="515" y2="765" class="bus-line" marker-start="url(#ab)" marker-end="url(#ab)"/>
+  <text x="527" y="791" class="text-tiny start">rand_word[1343:0]</text>
+  <text x="527" y="805" class="text-tiny start">valid · ready · dead / rst</text>
+</svg>
+<!-- end::diagram[] -->
+</body>
+</html>

@@ -30,6 +30,9 @@ synth/*.log
 synth/*.v
 synth/*.backup.*
 synth/.Xil/
+synth/*.constr
+synth/*.script
+synth/*.sv
 docs/*html
 docs/*pdf
 lint/reports/

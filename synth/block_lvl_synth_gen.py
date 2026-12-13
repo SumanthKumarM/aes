@@ -5,17 +5,45 @@ import re
 import tempfile
 
 
+# rtl/icg.sv cannot be synthesized to a real latch (see icg_sky130.sv), so the
+# SKY130 flow substitutes the library clock-gate wrapper for it.
+ICG_SYNTH_WRAPPER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "icg_sky130.sv")
+
+
+# Cells the mapper must not pick. lpflow_* are low-power-flow cells (isolation,
+# level shifters, input latches) that need special power rails; probe_* are test
+# probes; dlygate*/dlymetal* are delay cells reserved for hold fixing.
+DONT_USE_CELLS = [
+    "sky130_fd_sc_hd__lpflow_*",
+    "sky130_fd_sc_hd__probe_*",
+    "sky130_fd_sc_hd__probec_*",
+    "sky130_fd_sc_hd__dlygate*",
+    "sky130_fd_sc_hd__dlymetal*",
+]
+
+
+def resolve_synth_source(path: str) -> str:
+    """Swap rtl/icg.sv for the technology clock-gate wrapper; pass others through."""
+    if os.path.basename(path) == "icg.sv":
+        return ICG_SYNTH_WRAPPER
+    return path
+
+
 def get_block_dependencies(block: str) -> list[str]:
     """
     Submodule .sv files instantiated by `block` that Yosys needs on top of
     whatever `block`.sv itself imports. Mirrors get_block_dependencies() in
-    block_lvl_lint.tcl / block_lvl_synth.tcl -- keep these three in sync.
+    block_lvl_lint.tcl / block_lvl_synth.tcl -- keep these three in sync (the entries marked 'added for the SKY130 flow'
+    exist only here so far; the Vivado/lint tables do not have them).
     """
+    # composite_field_math.sv holds `composite_field_math_pkg`; its filename differs
+    # from the package name, so import-based discovery cannot find it and every
+    # block that uses the masked S-Box must list it before sbox.sv.
     deps = {
-        "cipher": ["sbox.sv", "shiftRows.sv", "mixColumns.sv", "addRoundKey.sv", "icg.sv"],
+        "cipher": ["composite_field_math.sv", "sbox.sv", "shiftRows.sv", "mixColumns.sv", "addRoundKey.sv", "icg.sv"],
         "addRoundKey": ["icg.sv"],
-        "sbox": ["icg.sv"],
-        "trng_sbox_top": ["trng.sv", "sbox.sv", "icg.sv"],
+        "sbox": ["composite_field_math.sv", "icg.sv"],
+        "trng_sbox_top": ["trng.sv", "composite_field_math.sv", "sbox.sv", "icg.sv"],
         # The unmasked S-Box is a package inside unmasked_cipher.sv itself
         # (unmkased_sbox), so no composite_field_math.sv here -- that is the
         # masked S-Box's dependency, and this datapath does not use it.
@@ -41,6 +69,28 @@ def get_block_dependencies(block: str) -> list[str]:
         # instance. It needs the union of both blocks' dependencies plus the two
         # blocks themselves. trng_param_pkg.sv stays first for the same reason
         # as in cbc_mac -- drbg_utilities.sv reads from it.
+        # --- blocks added for the SKY130 flow -------------------------------
+        # trng.sv instantiates only entropy_clctr/health_tests (drbg_utilities.sv)
+        # plus its own keccak_cond/control_unit; both read trng_param_pkg.
+        "trng": ["trng_param_pkg.sv", "drbg_utilities.sv"],
+        "invSbox": ["composite_field_math.sv", "icg.sv"],
+        "invAddRoundKey": ["icg.sv"],
+        "invCipher": [
+            "composite_field_math.sv", "invSbox.sv", "invShiftRows.sv",
+            "invMixColumns.sv", "invAddRoundKey.sv", "icg.sv",
+        ],
+        # Whole design. aes_top is the generated flat-port wrapper around aes.sv
+        # (aes.sv's only port is an interface, which cannot be a synthesis top);
+        # it adds no logic. Packages first, then leaves, then the engines.
+        "aes_top": [
+            "trng_param_pkg.sv", "composite_field_math.sv", "icg.sv",
+            "drbg_utilities.sv", "trng.sv",
+            "sbox.sv", "invSbox.sv",
+            "shiftRows.sv", "mixColumns.sv", "invShiftRows.sv", "invMixColumns.sv",
+            "addRoundKey.sv", "invAddRoundKey.sv",
+            "unmasked_cipher.sv", "cbc_mac.sv", "ctr_drbg.sv", "iv_gen.sv",
+            "cipher.sv", "invCipher.sv", "aes.sv",
+        ],
         "iv_gen": [
             "trng_param_pkg.sv", "drbg_utilities.sv",
             "unmasked_cipher.sv", "shiftRows.sv", "mixColumns.sv",
@@ -76,11 +126,12 @@ def discover_sources(rtl_dir: str, block: str) -> list[str]:
 
     # Submodule dependencies (instantiated modules, not packages)
     for dep in get_block_dependencies(block):
-        dep_file = os.path.join(rtl_dir, dep)
+        dep_file = resolve_synth_source(os.path.join(rtl_dir, dep))
         if os.path.exists(dep_file) and dep_file not in sources:
             print(f"  [auto] including module:  {dep_file}")
             sources.append(dep_file)
 
+    main_file = resolve_synth_source(main_file)
     print(f"  [auto] including block:   {main_file}")
     sources.append(main_file)
     return sources
@@ -94,12 +145,23 @@ def build_yosys_script(template: str, block: str, sources: list[str]) -> str:
     read_sources = " ".join(sources)
     script = template.replace("${READ_SOURCES}", read_sources)
     script = script.replace("${BLOCK}", block)
-    script = script.replace(
-        "${LIBERTY}",
-        os.environ.get(
-            "LIBERTY", "/opt/pdks/nangate45/lib/NangateOpenCellLibrary_typical.lib"
-        ),
-    )
+    liberty = os.environ.get("LIBERTY", "").strip()
+    if not liberty:
+        print("Error: LIBERTY environment variable not set (path to the .lib file).")
+        sys.exit(1)
+    script = script.replace("${LIBERTY}", liberty)
+
+    # Timing target handed to ABC (picoseconds), from the same FREQ_MHZ the
+    # Makefile uses for STA.
+    freq_mhz = float(os.environ.get("FREQ_MHZ", "100"))
+    if freq_mhz <= 0:
+        print("Error: FREQ_MHZ must be greater than zero.")
+        sys.exit(1)
+    script = script.replace("${PERIOD_PS}", str(int(round(1.0e6 / freq_mhz))))
+    here = os.path.dirname(os.path.abspath(__file__))
+    script = script.replace("${ABC_SCRIPT}", os.path.join(here, "abc_speed.script"))
+    script = script.replace("${ABC_CONSTR}", os.path.join(here, "abc_sky130.constr"))
+    script = script.replace("${DONT_USE_ARGS}", " ".join(f"-dont_use {c}" for c in DONT_USE_CELLS))
     script = script.replace(
         "${REPORT_DIR}",
         os.environ.get("REPORT_DIR", os.path.join(os.path.dirname(__file__), "reports")),

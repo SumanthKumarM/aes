@@ -1,18 +1,21 @@
 # Sources are injected by block_lvl_synth_gen.py. Slang is required because
 # the RTL uses SystemVerilog packages and imports.
 plugin -i slang
-read_slang ${READ_SOURCES}
 
 # Target standard-cell library.  The generator replaces ${LIBERTY}; keeping
 # this as a template variable allows the Makefile (or a direct generator
-# invocation) to override the library without editing this script.
+# invocation) to override the library without editing this script. It is read
+# before the RTL so that SystemVerilog can instantiate library cells directly
+# (icg_sky130.sv instantiates sky130_fd_sc_hd__dlclkp_1).
 read_liberty -lib ${LIBERTY}
+read_slang ${READ_SOURCES}
 
-# Synthesize and lower the RTL, skipping Yosys's library-less ABC pass. The
-# actual technology mapping below is performed against Nangate45.
+# Synthesize and lower the RTL, skipping Yosys's library-less ABC pass.
+# ABC then maps timing-driven (target period from FREQ_MHZ), buffers and sizes. The
+# actual technology mapping below is performed against the SKY130 library.
 synth -top ${BLOCK} -noabc
-dfflibmap -liberty ${LIBERTY}
-abc -fast -liberty ${LIBERTY}
+dfflibmap -liberty ${LIBERTY} ${DONT_USE_ARGS}
+abc -script ${ABC_SCRIPT} -liberty ${LIBERTY} -constr ${ABC_CONSTR} -D ${PERIOD_PS} ${DONT_USE_ARGS}
 opt_clean
 
 # Reports / stats

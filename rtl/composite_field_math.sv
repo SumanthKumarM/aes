@@ -250,4 +250,20 @@ package composite_field_math_pkg;
         res = temp[15:8] ^ temp[7:0];
         return res;
     endfunction
+
+    // function to select random number slice based on cntr value
+    function automatic logic [3:0] rand_num_slice_sel(
+        input logic [1:0] cntr,  // this counter increases when current matrix or word is processed and we need to select next random number slice for masked multiplication
+        input logic [3:0] r2, r1, r0);
+        
+        logic [3:0] sel_val;
+        case(cntr)
+            2'b00: sel_val = r0;
+            2'b01: sel_val = r1;
+            2'b10: sel_val = r2;
+            default: sel_val = 0;
+        endcase
+
+        return sel_val;
+    endfunction
 endpackage
