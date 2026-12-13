@@ -28,16 +28,16 @@ proc get_block_dependencies { block } {
 
     switch -exact -- $block {
         "cipher" {
-            lappend deps "sbox.sv" "shiftRows.sv" "mixColumns.sv" "addRoundKey.sv" "icg.sv"
+            lappend deps "composite_field_math.sv" "sbox.sv" "shiftRows.sv" "mixColumns.sv" "addRoundKey.sv" "icg.sv"
         }
         "addRoundKey" {
             lappend deps "icg.sv"
         }
         "sbox" {
-            lappend deps "icg.sv"
+            lappend deps "composite_field_math.sv" "icg.sv"
         }
         "trng_sbox_top" {
-            lappend deps "trng.sv" "sbox.sv" "icg.sv"
+            lappend deps "trng.sv" "composite_field_math.sv" "sbox.sv" "icg.sv"
         }
         "unmasked_cipher" {
             # The unmasked S-Box is a package inside unmasked_cipher.sv itself

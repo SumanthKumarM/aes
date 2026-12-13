@@ -20,6 +20,21 @@ Five modes of operation from NIST SP 800-38A are implemented: ECB, CBC, CFB, OFB
 
 The engine is intended for integration as a subordinate block in an SoC: a manager configures `mode`, `key_size` and `master_key`, streams message blocks in, and collects results. Chaining state is held internally for the duration of a message and is reset by the `first` sideband at the start of the next one, so the manager is not required to feed back ciphertext or IVs between blocks.
 
+=== Architecture Diagram
+
+++++
+<style>
+/* Break out of the narrow text column so the diagram text stays legible: up to 96% of the viewport, capped at the diagram's natural 1800 px width. Narrow screens scroll horizontally. */
+#aes-arch-diagram { box-sizing: border-box; width: min(1800px, 96vw); margin-left: calc(50% - min(900px, 48vw)); overflow-x: auto; border: 1px solid #dddddd; border-radius: 4px; padding: 0.5em; background: #ffffff; }
+#aes-arch-diagram svg { display: block; width: 100%; min-width: 1000px; height: auto; margin: 0 auto; }
+</style>
+<div id="aes-arch-diagram">
+include::aes_architecture_diagram.html[tag=diagram]
+</div>
+++++
+
+_Block diagram of the AES core: host interface, mode controller, the shared S-Box and key-expansion datapath, the Cipher and InvCipher engines, the TRNG and the IV generator. On narrow screens the diagram scrolls horizontally; a standalone full-size copy is available as link:aes_architecture_diagram.html[aes_architecture_diagram.html^]._
+
 === Module Hierarchy
 
 ----
@@ -436,6 +451,109 @@ include::trng.adoc[leveloffset=+1]
 
 include::iv_generator.adoc[leveloffset=+1]
 
+== ASIC Synthesis and Static Timing Analysis
+
+The design is synthesized and timed for an ASIC target using an open-source flow on the SkyWater SKY130 high-density standard-cell library. This chapter records the area and timing results for the complete design and states exactly what those results do and do not cover. All figures come from the reports in `aes/synth/synth_reports/` and `aes/synth/sta_reports/`.
+
+=== Flow and Target
+
+[cols="1,3",options="header"]
+|===
+| Item | Value
+
+| Technology | SkyWater SKY130, `sky130_fd_sc_hd` (high-density), nominal 1.80 V
+| Synthesis | Yosys, with the yosys-slang SystemVerilog front end and ABC technology mapping
+| Timing analysis | OpenSTA 3.1.0
+| Design analysed | `aes_top`, the flat-port wrapper around `aes`, synthesized as a single flat netlist: TRNG, masked S-Box, Cipher and InvCipher, AddRoundKey and the IV generator. The noise sources are external to the design and are not included.
+| Timing corners | `ss_100C_1v60` (slow, 100 °C, 1.60 V), `tt_025C_1v80` (typical, 25 °C, 1.80 V), `ff_n40C_1v95` (fast, −40 °C, 1.95 V)
+| Clock | single clock `clk` at 120 MHz (8.333 ns period)
+|===
+
+The results are produced by:
+
+[source,bash]
+----
+make -C aes/sim synth tool=yosys block=aes freq=120
+make -C aes/sim sta-all block=aes freq=120
+----
+
+`block=aes` selects the generated `aes_top` wrapper. `sta-all` times the one mapped netlist at each of the three corners; the netlist is not re-synthesized per corner.
+
+=== Synthesis Notes
+
+* *Clock gating cells.* `icg.sv` is a latch-based clock gate that yosys-slang cannot infer as a latch. The synthesis flow therefore substitutes `synth/icg_sky130.sv`, a wrapper with the same module name and ports around the SKY130 integrated clock-gate cell `sky130_fd_sc_hd__dlclkp_1`. The design contains 14 clock gates. Simulation uses `icg.sv` unchanged, so the gated-clock behaviour verified in simulation is that of the RTL, while the synthesized netlist uses the library cell.
+* *Technology mapping.* ABC maps with `synth/abc_speed.script` (delay-oriented mapping followed by buffering, upsizing and downsizing) against the typical-corner liberty file. The clock period is not a mapping target: the script does not use it, and the netlist is the same for any `freq`. A run at 200 MHz produced an identical area and cell count. `freq` sets only the clock period used by STA.
+* *Excluded cells.* Low-power (`lpflow_*`), probe, delay-gate and delay-metal cells are excluded from mapping.
+* *Buffers.* The 11,166 `clkbuf_1` cells in the netlist are fan-out buffers inserted by ABC. There is no clock tree in these results.
+
+=== Area
+
+Area is the synthesized cell area before placement and routing. It does not include routing, clock-tree buffers, filler or utilization overhead.
+
+[cols="2,1",options="header"]
+|===
+| Metric | Value
+
+| Total cell area | 864,759 µm² (0.865 mm²)
+| NAND2-equivalent gates | about 230,000 (using the 3.75 µm² `nand2_1`)
+| Cells | 120,373
+| Sequential area | 239,870 µm² (27.7 % of total)
+| Flip-flops | 11,978 (11,970 `dfxtp_1`, 8 `edfxtp_1`)
+| Clock gates | 14 (`dlclkp_1`)
+| XOR / XNOR cells | 17,288 (14.4 % of cells)
+| Fan-out buffers (`clkbuf_1`) | 11,166 cells, about 41,900 µm² (4.8 %)
+|===
+
+The netlist is flat, so the report does not break the area down per module.
+
+=== Timing Results at 120 MHz
+
+The design meets both setup and hold at all three corners at 120 MHz.
+
+[cols="2,1,1,1,1,1",options="header"]
+|===
+| Corner | Setup slack | Worst-path arrival + setup | Estimated Fmax | Hold slack | Result
+
+| `ss_100C_1v60` | +0.02 ns | 8.03 ns + 0.29 ns | about 120 MHz | +0.26 ns | Met
+| `tt_025C_1v80` | +4.03 ns | 3.91 ns + 0.39 ns | about 230 MHz | +0.12 ns | Met
+| `ff_n40C_1v95` | +5.64 ns | 2.55 ns + 0.15 ns | about 370 MHz | +0.07 ns | Met
+|===
+
+Estimated Fmax is the reciprocal of the worst setup path's arrival time plus the endpoint setup time. It is derived from the single worst path reported at each corner and is not a separately constrained result.
+
+OpenSTA's `report_wns` and `report_tns` print `0.00` whenever no path violates, so the slack of the worst path in `timing.rpt` is the figure to read.
+
+*Slow corner.* The worst setup path is the 128-bit increment of the CTR_DRBG `V` register in the IV generator, `regV[1]` to `regV[119]`. It is 14 logic levels deep and takes 8.03 ns, 0.02 ns inside the 8.33 ns period. A single `or4_1` cell contributes 1.55 ns of that delay. The slow corner is therefore at its limit at 120 MHz.
+
+*Typical and fast corners.* The worst setup path is the same at both: from the Cipher's `ark_enb_n` register through the shared-resource enable decode (the AddRoundKey round-number decode and the S-Box enable multiplexer) to the enable pins of the S-Box lane counters, 13 logic levels deep.
+
+*Hold.* The worst hold path at every corner is from the `raw_rand_bit_trng` input through one `and2_0` cell to a TRNG flip-flop. The input is analysed with zero external delay against an ideal clock, which flatters this path. The input comes from an asynchronous noise source, so its hold slack is not a meaningful design margin; every register-to-register hold path has at least this much slack.
+
+At 120 MHz, one AES-128 block takes about 195 to 200 cycles (see <<Common Control Structure>>), which is about 1.6 to 1.7 µs per block, or roughly 77 to 79 Mbit/s of block throughput. This is derived from the cycle count and the clock period, not measured.
+
+=== Power
+
+[cols="1,1,1,1,1",options="header"]
+|===
+| Corner | Internal | Switching | Leakage | Total
+
+| `ss_100C_1v60` | 4.58 mW | 2.34 mW | 0.44 mW | 7.37 mW
+| `tt_025C_1v80` | 7.44 mW | 3.64 mW | < 0.001 mW | 11.1 mW
+| `ff_n40C_1v95` | 10.4 mW | 5.02 mW | < 0.001 mW | 15.4 mW
+|===
+
+These are vectorless estimates from OpenSTA at 120 MHz, using its default switching activity rather than activity from a real workload. They show how power moves between corners, but they are not a power budget. They exclude the noise sources and any clock tree.
+
+=== Scope of These Results
+
+The results are early-stage and the following limits apply to all of them:
+
+* *Pre-layout.* There is no placement, routing, clock-tree synthesis or parasitic extraction. Clocks are ideal with zero skew and zero latency, and wires contribute no delay. Real wire delay and clock skew will reduce every setup slack above, and the slow corner has only 0.02 ns to give.
+* *Single clock domain.* Only `clk` is constrained. `sampling_clk` is a port of the design but has no loads in the synthesized netlist: the TRNG's two-flop input synchronizer is clocked by `clk`. The `raw_rand_bit_trng` and `raw_rand_bit_cbc_mac` inputs are timed as if synchronous to `clk`.
+* *Unconstrained interface.* All inputs and outputs use zero external delay. Interface timing at integration is not covered.
+* *Single-cycle timing.* There are no multicycle or false-path exceptions, so every path is timed as one clock cycle.
+* *Reports show the worst path only.* Each corner's `timing.rpt` holds the single worst setup path and the single worst hold path. Slew, capacitance and fan-out limit checks were not run.
+
 == Verification
 
 Each block carries its own cocotb testbench under `aes/tb/`, run against Verilator through the flow in `aes/sim/Makefile`. Block-level suites exist for the S-Box, inverse S-Box, AddRoundKey, InvAddRoundKey, Cipher, InvCipher, TRNG, CBC-MAC and the IV generator.
@@ -471,6 +589,8 @@ The following are known and deliberate, and are recorded here so that integrator
 
 *Port byte order.* All 128-bit ports use `state_matrix_t` packing rather than FIPS 197 byte order. A manager speaking NIST byte order must apply the permutation given in <<Data Representation>>. This is an interface convention, not a defect, but it must be honoured consistently across data, IVs and counters.
 
+*Timing is closed at 120 MHz, pre-layout.* The design meets setup and hold at the slow, typical and fast corners at 120 MHz, but the slow corner has only 0.02 ns of setup slack (see <<Timing Results at 120 MHz>>), so 120 MHz is effectively the ceiling of the current RTL at that corner. An exploratory run at 200 MHz met the typical and fast corners but failed the slow corner by 3.31 ns, with 4,520 failing endpoints; its worst path is the same CTR_DRBG `regV` increment. All results are pre-layout, with ideal clocks and no parasitics, and no post-route timing analysis has been done.
+
 == References
 
 * FIPS PUB 197, _Advanced Encryption Standard (AES)_
@@ -478,3 +598,6 @@ The following are known and deliberate, and are recorded here so that integrator
 * NIST SP 800-90A Rev. 1, _Recommendation for Random Number Generation Using Deterministic Random Bit Generators_ — CTR_DRBG
 * NIST SP 800-90B, _Recommendation for the Entropy Sources Used for Random Bit Generation_ — health tests
 * D. Canright, _A Very Compact S-Box for AES_, CHES 2005 — composite field inversion
+* Yosys Open SYnthesis Suite — RTL synthesis and ABC technology mapping. https://github.com/YosysHQ/yosys
+* OpenSTA — static timing analysis. https://github.com/The-OpenROAD-Project/OpenSTA
+* SkyWater SKY130 PDK, `sky130_fd_sc_hd` standard-cell library. https://github.com/google/skywater-pdk

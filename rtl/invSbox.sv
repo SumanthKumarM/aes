@@ -27,7 +27,6 @@ module invSbox(
     u256_t masks_of_A_inv;  // stores every element of state array in tower field inversion form
     logic [16:0][1:0] invSbox_cntr;  // keeps track of how many times invSbox has computed invSubBytes
     logic invSbox_done, invSbox_done_d;  // these are registered done signals which stay high more than 1 cycle
-    logic [15:0][9:0] slice_sel;  // required to select particular slice of rand_num
     invSbox_states fsm_state;
     genvar i;
 
@@ -118,20 +117,6 @@ module invSbox(
         end
     end
 
-    // slice_sel helps to select required 448-bit slice of rand_num 
-    generate
-        for(i=0; i<16; i++) begin
-            always_comb begin
-                case(invSbox_cntr[i+1])
-                    2'b00: slice_sel[i] = 0;
-                    2'b01: slice_sel[i] = 448;
-                    2'b10: slice_sel[i] = 896;
-                    default: slice_sel[i] = 0;
-                endcase
-            end
-        end
-    endgenerate
-
     assign invSbox_done_pulse = invSbox_done && !invSbox_done_d;  // generating a pulse of 1 clock cycle when Sbox has computed subBytes
 
     // this block computes corresponding values for every byte of input state array
@@ -156,10 +141,22 @@ module invSbox(
                                 masks_of_A_inv[(16*i) +: 16] <= masks_of_A_inv[(16*i) +: 16];
                                 invSubBytes[(8*i) +: 8] <= invSubBytes[(8*i) +: 8];
                             end
-                            INV_AFFINE_TOWER_FIELD: masked_a_byte[(8*i) +: 8] <= tower_field(invAffine(state[(8*i) +: 8]), {rand_num[((28*i)+4+slice_sel[i]) +: 4], rand_num[((28*i)+slice_sel[i]) +: 4]});
-                            ISB_MASKED_D: denominator[(8*i) +: 8] <= masked_denominator(masked_a_byte[(8*i) +: 8], {rand_num[((28*i)+8+slice_sel[i]) +: 4], rand_num[((28*i)+4+slice_sel[i]) +: 4], rand_num[((28*i)+slice_sel[i]) +: 4]});
-                            ISB_MASKED_D_INV: masked_d_inv[(8*i) +: 8] <= masked_d_inverse(denominator[(8*i) +: 8], {rand_num[((28*i)+16+slice_sel[i]) +: 4], rand_num[((28*i)+12+slice_sel[i]) +: 4]});
-                            ISB_MASKED_A_INV: masks_of_A_inv[(16*i) +: 16] <= masked_A_inverse(masked_d_inv[(8*i) +: 8], masked_a_byte[(8*i) +: 8], {rand_num[((28*i)+24+slice_sel[i]) +: 4], rand_num[((28*i)+20+slice_sel[i]) +: 4], rand_num[((28*i)+4+slice_sel[i]) +: 4], rand_num[((28*i)+slice_sel[i]) +: 4]});
+
+                            INV_AFFINE_TOWER_FIELD: masked_a_byte[(8*i) +: 8] <= tower_field(invAffine(state[(8*i) +: 8]), {rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+900) +: 4], rand_num[((28*i)+452) +: 4], rand_num[((28*i)+4) +: 4]),
+                                                                                             rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+896) +: 4], rand_num[((28*i)+448) +: 4], rand_num[(28*i) +: 4])});
+
+                            ISB_MASKED_D: denominator[(8*i) +: 8] <= masked_denominator(masked_a_byte[(8*i) +: 8], {rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+904) +: 4], rand_num[((28*i)+456) +: 4], rand_num[((28*i)+8) +: 4]),
+                                                                                        rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+900) +: 4], rand_num[((28*i)+452) +: 4], rand_num[((28*i)+4) +: 4]),
+                                                                                        rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+896) +: 4], rand_num[((28*i)+448) +: 4], rand_num[(28*i) +: 4])});
+
+                            ISB_MASKED_D_INV: masked_d_inv[(8*i) +: 8] <= masked_d_inverse(denominator[(8*i) +: 8], {rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+912) +: 4], rand_num[((28*i)+464) +: 4], rand_num[((28*i)+16) +: 4]),
+                                                                                           rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+908) +: 4], rand_num[((28*i)+460) +: 4], rand_num[((28*i)+12) +: 4])});
+
+                            ISB_MASKED_A_INV: masks_of_A_inv[(16*i) +: 16] <= masked_A_inverse(masked_d_inv[(8*i) +: 8], masked_a_byte[(8*i) +: 8], {rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+920) +: 4], rand_num[((28*i)+472) +: 4], rand_num[((28*i)+24) +: 4]),
+                                                                                               rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+916) +: 4], rand_num[((28*i)+468) +: 4], rand_num[((28*i)+20) +: 4]),
+                                                                                               rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+900) +: 4], rand_num[((28*i)+452) +: 4], rand_num[((28*i)+4) +: 4]),
+                                                                                               rand_num_slice_sel(invSbox_cntr[i+1], rand_num[((28*i)+896) +: 4], rand_num[((28*i)+448) +: 4], rand_num[(28*i) +: 4])});
+
                             INV_SUB_BYTES: begin
                                 // every bute has it's local sbox_cntr so a large fan out can be avoid which might improve timing performance
                                 invSbox_cntr[i+1] <= (!proceed) ? invSbox_cntr[i+1] : ((invSbox_cntr[i+1] == 2) ? 0 : invSbox_cntr[i+1] + 1);

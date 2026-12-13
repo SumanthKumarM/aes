@@ -36,17 +36,53 @@ SLANG = slang
 YOSYS = yosys
 OPENSTA = sta
 
-# Synthesis defaults.  Override with, for example:
+# Synthesis defaults (tool defaults to yosys).  Override with, for example:
 #   make synth tool=vivado block=cipher freq=200
 #   make synth tool=yosys  block=cipher freq=200
-# The Yosys flow uses the library for standard-cell mapping; its ABC mapping
-# does not consume a clock constraint, while Vivado uses freq for STA.
-NANGATE45_LIB ?= /opt/pdks/nangate45/lib/NangateOpenCellLibrary_typical.lib
+# freq (MHz) is the timing target for both flows: Vivado STA, and ABC's
+# timing-driven mapping/buffering in the Yosys flow.
+# aes.sv's only port is a SystemVerilog interface, which cannot be a synthesis
+# top. For synth/sta, `block=aes` therefore means the generated flat-port wrapper
+# aes_top (pure port re-mapping, no logic; see rtl/gen_top.py).
+ifneq ($(filter synth sta sta-all,$(MAKECMDGOALS)),)
+ifeq ($(block),aes)
+$(info block=aes has an interface port; using flat-port wrapper block=aes_top)
+override block := aes_top
+endif
+endif
+
+# Technology: SkyWater SKY130, high-density standard cells (sky130_fd_sc_hd).
+# The PDK is installed under /opt/pdks (override PDK_ROOT for another location).
+# Synthesis maps against one corner (synth_corner); STA can then be run on that
+# same mapped netlist at any corner:
+#   make synth tool=yosys block=cipher
+#   make sta     block=cipher freq=50                        (typical corner)
+#   make sta     block=cipher freq=50 corner=ss_100C_1v60    (slow: setup)
+#   make sta-all block=cipher freq=50                        (ss + tt + ff)
+# Memory guard for the Yosys run. Everything the synthesis spawns (yosys, abc)
+# runs inside one cgroup scope with a hard cap and no swap, so a runaway job is
+# killed on its own instead of triggering a machine-wide OOM. Raise it with
+# SYNTH_MEM_MAX=3G; set SYNTH_MEM_MAX= (empty) to disable. Needs systemd-run
+# (user session); without it the guard is skipped.
+SYNTH_MEM_MAX ?= 2G
+MEM_CAP := $(if $(and $(SYNTH_MEM_MAX),$(shell command -v systemd-run 2>/dev/null)),systemd-run --user --scope -q -p MemoryMax=$(SYNTH_MEM_MAX) -p MemorySwapMax=0,)
+PDK_ROOT ?= /opt/pdks
+SKY130_LIB_DIR ?= $(PDK_ROOT)/sky130A/libs.ref/sky130_fd_sc_hd/lib
+synth_corner ?= tt_025C_1v80
+corner ?= tt_025C_1v80
+STA_CORNERS ?= ss_100C_1v60 tt_025C_1v80 ff_n40C_1v95
+LIBERTY_SYNTH := $(SKY130_LIB_DIR)/sky130_fd_sc_hd__$(synth_corner).lib
+LIBERTY_STA := $(SKY130_LIB_DIR)/sky130_fd_sc_hd__$(corner).lib
 freq ?= 100
 
 # tool selection
-tool ?= vivado  # default tool
+# default tool is yosys; use tool=vivado for the Vivado flow
+tool ?= yosys
 SELECTED_TOOL := $(strip $(tool))
+
+# lint tool: defaults to vivado regardless of the synthesis default above.
+# An explicit tool=<x> on the command line overrides it (make lint tool=yosys).
+LINT_TOOL := $(strip $(if $(filter command line,$(origin tool)),$(tool),vivado))
 
 # vivado paths
 VIVADO = vivado -mode batch -notrace
@@ -337,7 +373,7 @@ lint-vivado: $(BLOCK_DEPS)
 .PHONY: lint
 lint: 
 	@mkdir -p $(LINT_REPORT_DIR)
-	@if [ "$(SELECTED_TOOL)" = "vivado" ]; then \
+	@if [ "$(LINT_TOOL)" = "vivado" ]; then \
 		$(MAKE) lint-vivado block=$(block) 2>&1 | tee $(LINT_REPORT_DIR)/vivado_lint_make.log; \
 	else \
 		echo "Running multi-tool lint (Verible/Slang/Yosys)..."; \
@@ -345,13 +381,14 @@ lint:
 	fi
 
 .PHONY: synth
-synth: $(BLOCK_DEPS)
+synth: gen_top $(BLOCK_DEPS)
 	@mkdir -p $(SYNTH_REPORT_DIR)
 	@echo "Running synthesis for $(block) using $(tool)..."
 	@if [ "$(SELECTED_TOOL)" = "vivado" ]; then \
 		cd $(SYNTH_DIR) && SYNTH_REPORT_DIR=$(SYNTH_REPORT_DIR) $(VIVADO_SYNTH) -source block_lvl_synth.tcl -tclargs $(block) $(freq) $(if $(schematic),schematic,) 2>&1 | tee $(SYNTH_REPORT_DIR)/vivado_synth_console.log; \
 	elif [ "$(SELECTED_TOOL)" = "yosys" ]; then \
-		cd $(SYNTH_DIR) && BLOCK=$(block) LIBERTY=$(NANGATE45_LIB) REPORT_DIR=$(SYNTH_REPORT_DIR) SCHEMATIC=$(if $(schematic),1,0) python3 block_lvl_synth_gen.py 2>&1 | tee $(SYNTH_REPORT_DIR)/yosys_synth.log; \
+		test -f "$(LIBERTY_SYNTH)" || { echo "Error: liberty file not found: $(LIBERTY_SYNTH)"; exit 1; }; \
+		set -o pipefail; cd $(SYNTH_DIR) && BLOCK=$(block) LIBERTY=$(LIBERTY_SYNTH) FREQ_MHZ=$(freq) REPORT_DIR=$(SYNTH_REPORT_DIR) SCHEMATIC=$(if $(schematic),1,0) $(MEM_CAP) python3 block_lvl_synth_gen.py 2>&1 | tee $(SYNTH_REPORT_DIR)/yosys_synth.log; \
 	else \
 		echo "Error: Unknown tool '$(tool)'. Use 'vivado' or 'yosys'."; exit 1; \
 	fi
@@ -361,16 +398,25 @@ sta:
 	@if [ -z "$(block)" ]; then \
 		echo "Error: pass block=<block_name>, for example: make sta block=cipher"; exit 1; \
 	fi
-	@mkdir -p $(STA_REPORT_DIR)
+	@test -f "$(LIBERTY_STA)" || { echo "Error: liberty file not found: $(LIBERTY_STA)"; exit 1; }
+	@mkdir -p $(STA_REPORT_DIR)/$(corner)
 	@if [ ! -f "$(SYNTH_REPORT_DIR)/$(block)_netlist.v" ]; then \
 		echo "No mapped netlist found; running Yosys synthesis for $(block)..."; \
-		$(MAKE) synth tool=yosys block=$(block) freq=$(freq); \
+		$(MAKE) synth tool=yosys block=$(block) freq=$(freq) synth_corner=$(synth_corner); \
 	fi
 	@set -o pipefail; \
-	LIBERTY=$(NANGATE45_LIB) TOP=$(block) NETLIST=$(SYNTH_REPORT_DIR)/$(block)_netlist.v \
-	OUT_DIR=$(STA_REPORT_DIR)/$(block) FREQ_MHZ=$(freq) \
+	LIBERTY=$(LIBERTY_STA) TOP=$(block) NETLIST=$(SYNTH_REPORT_DIR)/$(block)_netlist.v \
+	OUT_DIR=$(STA_REPORT_DIR)/$(corner)/$(block) FREQ_MHZ=$(freq) \
 	$(OPENSTA) -no_init -exit $(SYNTH_DIR)/block_lvl_sta.tcl \
-	2>&1 | tee $(STA_REPORT_DIR)/$(block)_sta.log
+	2>&1 | tee $(STA_REPORT_DIR)/$(corner)/$(block)_sta.log
+
+# Run STA on one mapped netlist at every corner in STA_CORNERS.
+.PHONY: sta-all
+sta-all:
+	@for c in $(STA_CORNERS); do \
+		echo "=== STA corner: $$c ==="; \
+		$(MAKE) --no-print-directory sta block=$(block) freq=$(freq) corner=$$c || exit 1; \
+	done
 
 # Full-tree cleanup, hooked onto cocotb's own `clean`.
 #

@@ -70,12 +70,12 @@ Scoring is against `aes_ref_model.py`, a mode-layer reference model self-checked
 
 `aes_probes.py` holds cycle-level diagnostic probes that print internal traces rather than asserting a golden value. They are not collected by the regression, and are the tool to reach for when a mode produces an unexpected result and the question is whether the formula, the routing, or the cipher's own output is at fault.
 
-Linting and synthesis run from the same Makefile. `synth` takes the target frequency and
-produces the timing, area and power reports alongside the netlist:
+Linting, synthesis and timing analysis run from the same Makefile. `synth` maps the design to SKY130 with Yosys and writes the netlist and area report; `sta` / `sta-all` run OpenSTA on that netlist at one corner / all three corners (slow, typical, fast) and write the timing and power reports. `freq` is the clock frequency in MHz used by STA. The Makefile's default tool is `yosys`:
 
 ```sh
-make -C sim lint  block=aes_top
-make -C sim synth block=cipher freq=200
+make -C sim lint    block=aes_top              # Vivado lint by default; add tool=yosys for Verible/Slang/Yosys
+make -C sim synth   block=aes freq=120
+make -C sim sta-all block=aes freq=120
 ```
 
 ---
@@ -111,5 +111,5 @@ asciidoctor-pdf aes.adoc      # PDF
 | **Compiler / Simulator** | [Verilator](https://www.veripool.org/verilator/) — compiles the SystemVerilog RTL into a cycle-accurate C++ simulation model. |
 | **Verification Framework** | [cocotb](https://www.cocotb.org/) (Python) — drives the Verilator model and implements all testbenches, checkers and reference models. |
 | **Style / Syntax Linting** | [Verible](https://github.com/chipsalliance/verible) and [slang](https://github.com/MikePopoloski/slang) — style and elaboration checks ahead of synthesis. |
-| **Synthesis & Timing** | [Xilinx Vivado](https://www.xilinx.com/products/design-tools/vivado.html) — RTL linting, FPGA synthesis and static timing analysis. |
+| **Synthesis & Timing** | [Yosys](https://github.com/YosysHQ/yosys) and [OpenSTA](https://github.com/The-OpenROAD-Project/OpenSTA) — ASIC synthesis and static timing analysis on the SkyWater SKY130 standard-cell library. |
 | **Documentation** | [Asciidoctor](https://asciidoctor.org/) — renders the specification to HTML and PDF. |
